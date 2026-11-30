@@ -201,6 +201,64 @@ impl Dps {
     }
 }
 
+/// What a person is asked to approve before a DPS is signed, read from the
+/// document itself rather than from anything sent alongside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Summary {
+    pub id: String,
+    pub environment: Environment,
+    pub serie: String,
+    pub n_dps: String,
+    pub emitted_at: String,
+    pub competence: String,
+    /// The provider's CNPJ or CPF.
+    pub provider_document: String,
+    pub taker_name: Option<String>,
+    /// The taker's CNPJ, CPF or NIF; `None` for a foreign taker without one.
+    pub taker_document: Option<String>,
+    /// The service value in reais, as written in the DPS.
+    pub amount: String,
+    pub description: String,
+}
+
+impl Summary {
+    /// Summarizes an unsigned DPS this library wrote; anything else is
+    /// refused, as [`Dps::from_unsigned_xml`] does.
+    pub fn of_unsigned(xml: &str) -> Result<Summary> {
+        let dps = Dps::from_unsigned_xml(xml)?;
+        let inf = crate::input::infdps_from_xml(xml)?;
+        let at = |path: &[&str]| -> Option<String> {
+            let (last, parents) = path.split_last()?;
+            let mut node = &inf;
+            for p in parents {
+                node = node.get(*p)?.as_object()?;
+            }
+            node.get(*last)?.as_str().map(str::to_string)
+        };
+        let first = |parent: &str, names: &[&str]| {
+            names.iter().find_map(|n| at(&[parent, n]))
+        };
+        let need = |path: &[&str]| at(path).context_as(KIND, format!("the DPS has no {}", path.join("/")));
+        Ok(Summary {
+            environment: match need(&["tpAmb"])?.as_str() {
+                "1" => Environment::Production,
+                _ => Environment::Staging,
+            },
+            serie: need(&["serie"])?,
+            n_dps: need(&["nDPS"])?,
+            emitted_at: need(&["dhEmi"])?,
+            competence: need(&["dCompet"])?,
+            provider_document: first("prest", &["CNPJ", "CPF", "NIF"])
+                .context_as(KIND, "the DPS has no provider document")?,
+            taker_name: at(&["toma", "xNome"]),
+            taker_document: first("toma", &["CNPJ", "CPF", "NIF"]),
+            amount: need(&["valores", "vServPrest", "vServ"])?,
+            description: need(&["serv", "cServ", "xDescServ"])?,
+            id: dps.id,
+        })
+    }
+}
+
 /// An RSA key that signs a PKCS#1 v1.5 `DigestInfo` (`CKM_RSA_PKCS`).
 pub trait Signer {
     /// The signer's certificate, DER.
