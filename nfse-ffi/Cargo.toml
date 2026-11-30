@@ -1,0 +1,28 @@
+[package]
+name = "nfse-ffi"
+description = "The C ABI of nfse: JSON requests in, JSON responses and a status code out"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "nfse"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+default = ["token"]
+token = ["nfse/token"]
+
+[dependencies]
+nfse = { path = "../nfse", default-features = false }
+base64.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+nfse-testkit.workspace = true
+openssl.workspace = true
+tempfile.workspace = true
+cbindgen = "0.29"
