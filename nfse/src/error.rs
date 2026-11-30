@@ -19,6 +19,9 @@ pub enum Error {
     /// The PIN is blocked; it must be unblocked with the PUK.
     #[error("the PIN is blocked")]
     PinLocked,
+    /// The chosen certificate is not the one of the expected CNPJ.
+    #[error("the certificate is for {}, not {expected}", found.as_deref().unwrap_or("no CNPJ"))]
+    CertificateMismatch { expected: String, found: Option<String> },
     /// The RFB rejected the DPS, with its reasons.
     #[error("DPS rejected: {}", .0.join("; "))]
     Rejected(Vec<String>),
