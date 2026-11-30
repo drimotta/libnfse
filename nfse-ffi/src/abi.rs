@@ -83,6 +83,19 @@ pub unsafe extern "C" fn nfse_dps_summary(
     unsafe { exchange(request, response, api::dps_summary) }
 }
 
+/// The DPS layout of an environment: `{"environment": "staging"}` gives the
+/// `infDPS` element tree and the fields the library fills in. Needs no token.
+///
+/// # Safety
+/// As [`nfse_build_dps`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nfse_dps_schema(
+    request: *const c_char,
+    response: *mut *mut c_char,
+) -> i32 {
+    unsafe { exchange(request, response, api::dps_schema) }
+}
+
 /// Releases a response. NULL is ignored.
 ///
 /// # Safety

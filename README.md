@@ -52,6 +52,7 @@ the error response is `{"error": {"code", "message"}}` plus, by code,
 | `nfse_version()` | | a static string |
 | `nfse_build_dps` | `environment` (`staging`, `production`), `serie`, `n_dps`, `emitted_at`?, `reuse_xml`?, `content`? | `id`, `xml` |
 | `nfse_dps_summary` | `xml` (unsigned) | `id`, `environment`, `serie`, `n_dps`, `emitted_at`, `competence`, `provider_document`, `taker_name`, `taker_document`, `amount`, `description` |
+| `nfse_dps_schema` | `environment` | `generated` (the fields the library fills in) and `infDPS`: `{name, min, max, type, items}`, `max` null when unbounded, a choice as `{choice, optional}` |
 | `nfse_list_certificates` | `module`, `usable_only`? | `certificates`: `token_label`, `token_serial`, `id`, `label`, `der_b64`, `subject`, `holder`, `cnpj`, `cpf`, `not_before`, `not_after`, `usable` |
 | `nfse_session_open` | `module`, `pin`, `token_label`?, `key_label`?, `key_id`?, `cnpj`? | `certificate_b64`, `certificate`; sets `*session` |
 | `nfse_sign_dps` | `xml` (unsigned) | `id`, `xml` (signed) |

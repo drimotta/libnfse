@@ -166,6 +166,79 @@ fn summarizes_a_dps_for_the_confirmation_dialog() {
     assert_eq!(code, NFSE_ERR_INPUT);
 }
 
+/// Finds the element at `path` (names joined by "/") in a schema tree.
+fn element<'a>(tree: &'a Value, path: &str) -> &'a Value {
+    let mut at = tree;
+    for name in path.split('/') {
+        at = at["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|item| match item.get("choice") {
+                Some(members) => members.as_array().unwrap().iter().collect::<Vec<_>>(),
+                None => vec![item],
+            })
+            .find(|e| e["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {path}"));
+    }
+    at
+}
+
+#[test]
+fn describes_the_dps_layout_of_each_environment() {
+    let (code, staging) = call(nfse_dps_schema, &json!({"environment": "staging"}));
+    assert_eq!(code, NFSE_OK, "{staging}");
+    let (code, production) = call(nfse_dps_schema, &json!({"environment": "production"}));
+    assert_eq!(code, NFSE_OK, "{production}");
+
+    // The fields the library fills in itself, which a form leaves out.
+    assert_eq!(
+        staging["generated"],
+        json!(["tpAmb", "dhEmi", "verAplic", "serie", "nDPS"])
+    );
+    let tree = &staging["infDPS"];
+    assert_eq!(tree["name"], "infDPS");
+    let competence = element(tree, "dCompet");
+    assert_eq!(
+        (competence["min"].clone(), competence["max"].clone()),
+        (json!(1), json!(1))
+    );
+    assert_eq!(competence["type"], "TSData");
+    assert_eq!(element(tree, "prest/IM")["min"], 0);
+
+    // A choice lists its members, and says whether it may be left out.
+    let prest = element(tree, "prest");
+    let choice = prest["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i.get("choice").is_some())
+        .unwrap();
+    assert_eq!(choice["optional"], false);
+    let members: Vec<&str> = choice["choice"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(members, ["CNPJ", "CPF", "NIF", "cNaoNIF"]);
+
+    // Staging already runs the newer layout.
+    assert_eq!(element(tree, "finNFSe")["min"], 1);
+    assert!(element(&production["infDPS"], "prest").is_object());
+    assert!(
+        production["infDPS"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["name"] != "finNFSe"),
+        "production has no finNFSe"
+    );
+
+    let (code, _) = call(nfse_dps_schema, &json!({"environment": "moon"}));
+    assert_eq!(code, NFSE_ERR_INPUT);
+}
+
 #[test]
 fn bad_pointers_and_text_do_not_crash() {
     let mut out = ptr::null_mut();

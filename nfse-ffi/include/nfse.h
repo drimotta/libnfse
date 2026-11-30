@@ -106,6 +106,15 @@ int32_t nfse_build_dps(const char *request, char **response);
 int32_t nfse_dps_summary(const char *request, char **response);
 
 /*
+ The DPS layout of an environment: `{"environment": "staging"}` gives the
+ `infDPS` element tree and the fields the library fills in. Needs no token.
+
+ # Safety
+ As [`nfse_build_dps`].
+ */
+int32_t nfse_dps_schema(const char *request, char **response);
+
+/*
  Releases a response. NULL is ignored.
 
  # Safety

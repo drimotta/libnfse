@@ -5,6 +5,7 @@
 use crate::*;
 use chrono::{DateTime, Utc};
 use nfse_core::dps::{self, Summary, brt};
+use nfse_core::schema::{self, Elem, Item};
 use nfse_core::{Environment, Error, Result, input};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -80,6 +81,38 @@ pub(crate) struct Xml {
 
 pub(crate) fn dps_summary(req: Xml) -> Result<Summary> {
     Summary::of_unsigned(&req.xml)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Layout {
+    environment: Environment,
+}
+
+/// The `infDPS` element tree the environment accepts, for forms that ask for
+/// the DPS fields, and the fields the library fills in itself.
+pub(crate) fn dps_schema(req: Layout) -> Result<Value> {
+    Ok(json!({
+        "generated": input::GENERATED,
+        "infDPS": elem_json(schema::inf_dps(req.environment)),
+    }))
+}
+
+/// An element as `{name, min, max, type, items}`; `max` is null when
+/// unbounded, and a choice item is `{choice: [elements], optional}`.
+fn elem_json(e: &Elem) -> Value {
+    let items: Vec<Value> = e
+        .items
+        .iter()
+        .map(|item| match item {
+            Item::Elem(e) => elem_json(e),
+            Item::Choice(members, optional) => json!({
+                "choice": members.iter().map(elem_json).collect::<Vec<_>>(),
+                "optional": optional,
+            }),
+        })
+        .collect();
+    json!({"name": e.name, "min": e.min, "max": e.max, "type": e.ty, "items": items})
 }
 
 #[cfg(feature = "token")]
