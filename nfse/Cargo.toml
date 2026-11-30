@@ -10,12 +10,12 @@ rust-version.workspace = true
 default = ["token"]
 # The A3 token (PKCS#11), mutual TLS and the RFB client. The server only
 # builds DPS documents and leaves this off, so it needs no OpenSSL.
-token = ["dep:cryptoki", "dep:cryptoki-sys", "dep:libloading", "dep:openssl", "dep:openssl-sys", "dep:foreign-types", "dep:flate2", "dep:log"]
+token = ["dep:cryptoki", "dep:cryptoki-sys", "dep:libloading", "dep:openssl", "dep:openssl-sys", "dep:foreign-types", "dep:flate2", "dep:hex", "dep:log"]
 
 [dependencies]
 base64.workspace = true
 chrono.workspace = true
-hex.workspace = true
+hex = { workspace = true, optional = true }
 quick-xml = "0.42.0"
 serde.workspace = true
 serde_json.workspace = true
