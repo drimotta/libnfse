@@ -4,7 +4,7 @@
 CC ?= cc
 TARGET ?= target/debug
 
-.PHONY: test rust-test c-test lint header
+.PHONY: test rust-test c-test lint header server-lib
 
 test: rust-test lint c-test
 
@@ -26,3 +26,7 @@ c-test:
 # Rewrites nfse-ffi/include/nfse.h after a change to the C API.
 header:
 	NFSE_BLESS=1 cargo test -p nfse-ffi --test header
+
+# The library the Ruby server loads: no token, no TLS, so no OpenSSL.
+server-lib:
+	cargo build -p nfse-ffi --no-default-features --release --target-dir target/server
