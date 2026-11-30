@@ -1,11 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The connector against a local HTTPS server that requires a client
 //! certificate, with the client key on a SoftHSM token.
 
-
-
-use nfse_testkit::*;
 use nfse::connector::{Connector, Endpoints, gunzip_b64, gzip_b64};
 use nfse::pkcs11::{Selection, Token};
+use nfse_testkit::*;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

@@ -118,8 +118,12 @@ unsafe extern "C" fn token_priv_enc(
 /// An OpenSSL key for the certificate's public key that signs on the token.
 /// The signer stays registered until `unregister` is called with the key.
 pub fn token_pkey(signer: SharedSigner, cert: &X509) -> Result<PKey<Private>> {
-    let public = cert.public_key().context_as(KIND, "certificate has no public key")?;
-    let public = public.rsa().context_as(KIND, "the certificate key is not RSA")?;
+    let public = cert
+        .public_key()
+        .context_as(KIND, "certificate has no public key")?;
+    let public = public
+        .rsa()
+        .context_as(KIND, "the certificate key is not RSA")?;
     let n = public.n().to_owned()?;
     let e = public.e().to_owned()?;
     let method = token_method()?;

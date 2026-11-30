@@ -12,10 +12,11 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [features]
 default = ["token"]
-token = ["nfse/token"]
+token = ["nfse-core/token"]
 
 [dependencies]
-nfse = { path = "../nfse", default-features = false }
+# Renamed so the C library itself can be called `nfse` (libnfse.so).
+nfse-core = { package = "nfse", path = "../nfse", default-features = false }
 base64.workspace = true
 chrono.workspace = true
 serde.workspace = true
@@ -26,3 +27,7 @@ nfse-testkit.workspace = true
 openssl.workspace = true
 tempfile.workspace = true
 cbindgen = "0.29"
+
+[[test]]
+name = "capi"
+required-features = ["token"]

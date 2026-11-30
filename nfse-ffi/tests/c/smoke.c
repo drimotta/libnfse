@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Calls the library through include/nfse.h, the way the agent and the
  * server do, so the header and the exported symbols stay in step. */
 #include "nfse.h"
@@ -25,6 +26,13 @@ int main(void) {
     CHECK(rc == NFSE_ERR_INPUT, "build without numbers: %d", rc);
     CHECK(response && strstr(response, "\"code\":\"input\""), "response: %s", response);
     nfse_free(response);
+
+    response = NULL;
+    rc = nfse_dps_summary("{\"xml\":\"<DPS/>\"}", &response);
+    CHECK(rc == NFSE_ERR_INPUT, "summary of a non-DPS: %d", rc);
+    nfse_free(response);
+
+    CHECK(NFSE_ERR_CERTIFICATE_MISMATCH == 8, "codes moved");
 
     response = NULL;
     rc = nfse_list_certificates("{\"module\":\"/nonexistent.so\"}", &response);

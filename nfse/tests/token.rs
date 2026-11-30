@@ -1,12 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Signing with a key on a PKCS#11 token (SoftHSM), checked by xmlsec1.
 
-
-
 use chrono::TimeZone;
-use nfse_testkit::*;
 use nfse::dps::{Environment, brt, build_dps, sign_dps};
 use nfse::input::{combine, infdps_from_xml};
 use nfse::pkcs11::{Selection, Token};
+use nfse_testkit::*;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Mutex;
@@ -142,7 +141,10 @@ mod key_choice {
         };
         let c = CertInfo::parse(&client).unwrap();
         assert!(
-            !c.is_ca && c.in_date(chrono::Utc::now()) && c.digital_signature && c.client_auth == Some(true),
+            !c.is_ca
+                && c.in_date(chrono::Utc::now())
+                && c.digital_signature
+                && c.client_auth == Some(true),
             "{c:?}"
         );
         assert!(CertInfo::parse(&ca).unwrap().is_ca);

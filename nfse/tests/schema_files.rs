@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The element trees in src/schema/ are what tools/xsd2schema.py generates
 //! from the XSDs in xsd/.
 

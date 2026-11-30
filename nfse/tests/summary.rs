@@ -14,7 +14,9 @@ fn unsigned() -> String {
     )
     .unwrap();
     let now = brt().with_ymd_and_hms(2026, 11, 26, 10, 5, 9).unwrap();
-    build_dps(&content, Environment::Staging, now).unwrap().xml()
+    build_dps(&content, Environment::Staging, now)
+        .unwrap()
+        .xml()
 }
 
 #[test]
@@ -36,6 +38,12 @@ fn summarizes_who_is_billed_and_how_much() {
 #[test]
 fn only_a_dps_this_library_wrote_is_summarized() {
     let rewritten = unsigned().replace("<tpEmit>1</tpEmit>", "<tpEmit>1</tpEmit >");
-    assert!(matches!(Summary::of_unsigned(&rewritten), Err(Error::Input(_))));
-    assert!(matches!(Summary::of_unsigned("<DPS/>"), Err(Error::Input(_))));
+    assert!(matches!(
+        Summary::of_unsigned(&rewritten),
+        Err(Error::Input(_))
+    ));
+    assert!(matches!(
+        Summary::of_unsigned("<DPS/>"),
+        Err(Error::Input(_))
+    ));
 }

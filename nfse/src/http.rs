@@ -2,9 +2,9 @@
 //! A minimal HTTP/1.1 client over OpenSSL: one request per connection
 //! (`Connection: close`), Content-Length or chunked bodies.
 
-use crate::tls::TokenTls;
 #[allow(unused_imports)]
 use crate::error::{Context as _, Error, Kind, Result};
+use crate::tls::TokenTls;
 const KIND: Kind = Kind::Network;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -138,7 +138,11 @@ pub fn read_response(mut r: impl BufRead) -> Result<Response> {
             let value = value.trim();
             match name.trim().to_ascii_lowercase().as_str() {
                 "content-length" => {
-                    length = Some(value.parse::<usize>().context_as(KIND, "bad Content-Length")?)
+                    length = Some(
+                        value
+                            .parse::<usize>()
+                            .context_as(KIND, "bad Content-Length")?,
+                    )
                 }
                 "transfer-encoding" => chunked = value.to_ascii_lowercase().contains("chunked"),
                 _ => {}

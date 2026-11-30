@@ -335,8 +335,9 @@ impl Signer for Token {
         // SAFETY: C_Sign has this signature in every PKCS#11 module; the
         // buffers outlive the calls.
         unsafe {
-            let c_sign: libloading::Symbol<CSign> =
-                lib.get(b"C_Sign").context_as(KIND, "module has no C_Sign")?;
+            let c_sign: libloading::Symbol<CSign> = lib
+                .get(b"C_Sign")
+                .context_as(KIND, "module has no C_Sign")?;
             let mut data = digest_info.to_vec();
             let mut len: cryptoki_sys::CK_ULONG = 512;
             let mut out = vec![0u8; len as usize];
@@ -481,8 +482,10 @@ impl Module {
             .lock()
             .map_err(|_| anyhow!("PKCS#11 module registry poisoned"))?;
         if !all.contains_key(&key) {
-            let ctx = Pkcs11::new(module)
-                .context_as(KIND, format!("cannot load PKCS#11 module {}", module.display()))?;
+            let ctx = Pkcs11::new(module).context_as(
+                KIND,
+                format!("cannot load PKCS#11 module {}", module.display()),
+            )?;
             all.insert(key.clone(), Loaded { ctx, users: 0 });
         }
         let entry = all.get_mut(&key).expect("just inserted");

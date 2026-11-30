@@ -104,10 +104,16 @@ impl Session {
         if let Some(expected) = &selection.cnpj {
             let found = info.as_ref().and_then(|i| i.document()).map(str::to_string);
             if found.as_deref() != Some(expected.as_str()) {
-                return Err(Error::CertificateMismatch { expected: expected.clone(), found });
+                return Err(Error::CertificateMismatch {
+                    expected: expected.clone(),
+                    found,
+                });
             }
         }
-        Ok(Session { token: Arc::new(token), info })
+        Ok(Session {
+            token: Arc::new(token),
+            info,
+        })
     }
 
     /// The certificate, DER.
@@ -141,7 +147,8 @@ impl Session {
             .chain_update(CHALLENGE_PREFIX.as_bytes())
             .chain_update(challenge)
             .finalize();
-        self.token.sign_digest_info(&dps::digest_info(&dps::SHA256_PREFIX, &hash))
+        self.token
+            .sign_digest_info(&dps::digest_info(&dps::SHA256_PREFIX, &hash))
     }
 
     /// A client of the RFB that authenticates with this session's key.

@@ -3,9 +3,9 @@
 //! NFS-e XML, and combines them into the DPS content.
 
 use crate::dps::Environment;
-use crate::schema::{self, Elem};
 #[allow(unused_imports)]
 use crate::error::{Context as _, Error, Kind, Result};
+use crate::schema::{self, Elem};
 const KIND: Kind = Kind::Input;
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -37,7 +37,10 @@ pub fn infdps_from_xml(xml: &str) -> Result<Map<String, Value>> {
     let mut stack: Vec<(String, Map<String, Value>, String)> = Vec::new();
     let mut inside = false;
     loop {
-        match reader.read_event().context_as(KIND, "cannot parse the XML")? {
+        match reader
+            .read_event()
+            .context_as(KIND, "cannot parse the XML")?
+        {
             Event::Start(e) => {
                 let name = e.local_name().as_ref().to_string();
                 if !inside && name == "infDPS" {
@@ -57,7 +60,10 @@ pub fn infdps_from_xml(xml: &str) -> Result<Map<String, Value>> {
                 stack.last_mut().expect("inside infDPS").2.push_str(&text);
             }
             Event::GeneralRef(r) if inside => {
-                let text = match r.resolve_char_ref().context_as(KIND, "bad character reference")? {
+                let text = match r
+                    .resolve_char_ref()
+                    .context_as(KIND, "bad character reference")?
+                {
                     Some(c) => c.to_string(),
                     None => quick_xml::escape::resolve_predefined_entity(&r.xml10_content())
                         .context_as(KIND, "unknown XML entity")?

@@ -54,7 +54,9 @@ impl CertificateInfo {
         if let Ok(Some(san)) = cert.subject_alternative_name() {
             for name in &san.value.general_names {
                 if let GeneralName::OtherName(oid, value) = name {
-                    let Some(text) = der_string(value) else { continue };
+                    let Some(text) = der_string(value) else {
+                        continue;
+                    };
                     match oid.to_id_string().as_str() {
                         OID_CNPJ if text.len() == 14 && is_digits(&text) => cnpj = Some(text),
                         OID_PF_DATA if text.len() >= 19 && is_digits(&text[8..19]) => {
@@ -96,7 +98,10 @@ impl CertificateInfo {
 
     /// In date, not a CA, allowed to sign and to authenticate a TLS client.
     pub fn usable(&self, now: DateTime<Utc>) -> bool {
-        self.in_date(now) && !self.is_ca && self.digital_signature && self.client_auth != Some(false)
+        self.in_date(now)
+            && !self.is_ca
+            && self.digital_signature
+            && self.client_auth != Some(false)
     }
 
     /// The document the certificate identifies: the CNPJ, else the CPF.
@@ -122,7 +127,9 @@ fn der_string(mut der: &[u8]) -> Option<String> {
             if n == 0 || n > 2 || rest.len() < n {
                 return None;
             }
-            let len = rest[..n].iter().fold(0usize, |acc, b| acc << 8 | usize::from(*b));
+            let len = rest[..n]
+                .iter()
+                .fold(0usize, |acc, b| acc << 8 | usize::from(*b));
             rest = &rest[n..];
             len
         };
@@ -138,6 +145,7 @@ fn der_string(mut der: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "token")]
     use chrono::TimeZone;
 
     /// A self-signed certificate built with OpenSSL, valid from `from` for
@@ -165,7 +173,8 @@ mod tests {
         b.set_subject_name(&name).unwrap();
         b.set_issuer_name(&name).unwrap();
         b.set_pubkey(&key).unwrap();
-        b.set_not_before(&Asn1Time::from_unix(from).unwrap()).unwrap();
+        b.set_not_before(&Asn1Time::from_unix(from).unwrap())
+            .unwrap();
         b.set_not_after(&Asn1Time::from_unix(from + i64::from(days) * 86400).unwrap())
             .unwrap();
         if ca {
@@ -250,7 +259,10 @@ mod tests {
         );
         let der = make("NO DOCUMENT", &[], MAY_2026, 365, false);
         let info = CertificateInfo::parse(&der).unwrap();
-        assert_eq!((info.document(), info.holder.as_str()), (None, "NO DOCUMENT"));
+        assert_eq!(
+            (info.document(), info.holder.as_str()),
+            (None, "NO DOCUMENT")
+        );
     }
 
     #[cfg(feature = "token")]

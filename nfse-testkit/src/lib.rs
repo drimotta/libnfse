@@ -273,6 +273,46 @@ impl TestToken {
     }
 
     /// DER of a PEM certificate in the token directory.
+    /// Adds a key with a self-signed certificate named `cn`, valid from
+    /// `from_days` to `to_days` days from now (negative is in the past).
+    pub fn add_self_signed(&self, id: &str, cn: &str, from_days: i64, to_days: i64) {
+        use openssl::asn1::Asn1Time;
+        use openssl::bn::BigNum;
+        use openssl::hash::MessageDigest;
+        use openssl::pkey::PKey;
+        use openssl::rsa::Rsa;
+        use openssl::x509::extension::{ExtendedKeyUsage, KeyUsage};
+        use openssl::x509::{X509Builder, X509NameBuilder};
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+        let mut name = X509NameBuilder::new().unwrap();
+        name.append_entry_by_text("CN", cn).unwrap();
+        let name = name.build();
+        let mut b = X509Builder::new().unwrap();
+        b.set_version(2).unwrap();
+        b.set_serial_number(&BigNum::from_u32(7).unwrap().to_asn1_integer().unwrap())
+            .unwrap();
+        b.set_subject_name(&name).unwrap();
+        b.set_issuer_name(&name).unwrap();
+        b.set_pubkey(&key).unwrap();
+        b.set_not_before(&Asn1Time::from_unix(now + from_days * 86400).unwrap())
+            .unwrap();
+        b.set_not_after(&Asn1Time::from_unix(now + to_days * 86400).unwrap())
+            .unwrap();
+        b.append_extension(KeyUsage::new().digital_signature().build().unwrap())
+            .unwrap();
+        b.append_extension(ExtendedKeyUsage::new().client_auth().build().unwrap())
+            .unwrap();
+        b.sign(&key, MessageDigest::sha256()).unwrap();
+        let (key_file, cert_file) = (format!("key-{id}.der"), format!("cert-{id}.der"));
+        std::fs::write(self.path(&key_file), key.private_key_to_der().unwrap()).unwrap();
+        std::fs::write(self.path(&cert_file), b.build().to_der().unwrap()).unwrap();
+        self.add_key(id, cn, &key_file, &cert_file);
+    }
+
     pub fn der(&self, pem: &str) -> Vec<u8> {
         let out = Command::new("openssl")
             .args(["x509", "-outform", "DER", "-in"])

@@ -1,12 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! The C API, called the way a C program calls it: JSON strings in, a JSON
 //! string and a status code out.
 
-mod common;
-
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use common::*;
-use nfse::capi::*;
+use nfse::*;
+use nfse_testkit::*;
 use serde_json::{Value, json};
 use std::ffi::{CStr, CString, c_char};
 use std::process::Command;
@@ -37,17 +36,15 @@ fn take(response: *mut c_char) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
-fn call(
-    f: unsafe extern "C" fn(*const c_char, *mut *mut c_char) -> i32,
-    req: &Value,
-) -> (i32, Value) {
+type Fn = unsafe extern "C" fn(*const c_char, *mut *mut c_char) -> i32;
+type SessionFn = unsafe extern "C" fn(*mut NfseSession, *const c_char, *mut *mut c_char) -> i32;
+
+fn call(f: Fn, req: &Value) -> (i32, Value) {
     let req = CString::new(req.to_string()).unwrap();
     let mut out = ptr::null_mut();
     let code = unsafe { f(req.as_ptr(), &mut out) };
     (code, take(out))
 }
-
-type SessionFn = unsafe extern "C" fn(*mut NfseSession, *const c_char, *mut *mut c_char) -> i32;
 
 fn call_session(f: SessionFn, s: *mut NfseSession, req: &Value) -> (i32, Value) {
     let req = CString::new(req.to_string()).unwrap();
@@ -65,14 +62,14 @@ fn open(req: &Value) -> (i32, *mut NfseSession, Value) {
 }
 
 fn content() -> Value {
-    let map = nfse::input::infdps_from_xml(NOV).unwrap();
-    let mut map = nfse::input::combine(
+    let map = nfse_core::input::infdps_from_xml(NOV).unwrap();
+    let mut map = nfse_core::input::combine(
         Some(map),
         &Default::default(),
-        nfse::dps::Environment::Staging,
+        nfse_core::Environment::Staging,
     )
     .unwrap();
-    for f in nfse::input::GENERATED {
+    for f in nfse_core::input::GENERATED {
         map.remove(f);
     }
     Value::Object(map)
@@ -81,8 +78,8 @@ fn content() -> Value {
 fn build_request() -> Value {
     json!({
         "environment": "staging",
-        "serie": "1",
-        "n_dps": "42",
+        "serie": "2026",
+        "n_dps": "1126100509",
         "emitted_at": "2026-11-26T10:05:09-03:00",
         "content": content(),
     })
@@ -111,9 +108,9 @@ fn version_is_the_crate_version() {
 fn build_uses_the_given_numbers_and_time() {
     let (code, resp) = call(nfse_build_dps, &build_request());
     assert_eq!(code, NFSE_OK, "{resp}");
-    assert_eq!(resp["id"], "DPS310620021234567800019500001000000000000042");
+    assert_eq!(resp["id"], "DPS310620021234567800019502026000001126100509");
     let xml = resp["xml"].as_str().unwrap();
-    assert!(xml.contains("<serie>1</serie><nDPS>42</nDPS>"));
+    assert!(xml.contains("<serie>2026</serie><nDPS>1126100509</nDPS>"));
     assert!(xml.contains("<dhEmi>2026-11-26T10:05:09-03:00</dhEmi>"));
     assert!(xml.contains("<tpAmb>2</tpAmb>"));
 }
@@ -122,7 +119,7 @@ fn build_uses_the_given_numbers_and_time() {
 fn build_reuses_an_earlier_document_with_overrides() {
     let req = json!({
         "environment": "production",
-        "serie": "1",
+        "serie": "2026",
         "n_dps": "7",
         "emitted_at": "2026-11-26T10:05:09-03:00",
         "reuse_xml": NOV,
@@ -143,6 +140,7 @@ fn build_errors_are_input_errors_with_a_message() {
         json!({"environment": "staging", "serie": "1", "n_dps": "01", "content": content()}),
         json!({"environment": "staging", "content": content()}),
         json!({"environment": "staging", "serie": "1", "n_dps": "1", "emitted_at": "yesterday", "content": content()}),
+        json!({"environment": "staging", "serie": "1", "n_dps": "1", "content": content(), "typo": 1}),
         json!([1, 2]),
     ];
     for req in cases {
@@ -151,6 +149,21 @@ fn build_errors_are_input_errors_with_a_message() {
         assert_eq!(resp["error"]["code"], "input");
         assert!(!resp["error"]["message"].as_str().unwrap().is_empty());
     }
+}
+
+#[test]
+fn summarizes_a_dps_for_the_confirmation_dialog() {
+    let (id, xml) = unsigned_dps();
+    let (code, resp) = call(nfse_dps_summary, &json!({"xml": xml}));
+    assert_eq!(code, NFSE_OK, "{resp}");
+    assert_eq!(resp["id"], id.as_str());
+    assert_eq!(resp["environment"], "staging");
+    assert_eq!(resp["taker_name"], "Example Corp");
+    assert_eq!(resp["taker_document"], Value::Null);
+    assert_eq!(resp["amount"], "5500.00");
+    assert_eq!(resp["provider_document"], "12345678000195");
+    let (code, _) = call(nfse_dps_summary, &json!({"xml": "<DPS/>"}));
+    assert_eq!(code, NFSE_ERR_INPUT);
 }
 
 #[test]
@@ -179,6 +192,12 @@ fn bad_pointers_and_text_do_not_crash() {
         NFSE_ERR_INPUT
     );
     take(out);
+    let mut out = ptr::null_mut();
+    assert_eq!(
+        unsafe { nfse_session_open(req.as_ptr(), ptr::null_mut(), &mut out) },
+        NFSE_ERR_INPUT
+    );
+    take(out);
     unsafe {
         nfse_free(ptr::null_mut());
         nfse_session_close(ptr::null_mut());
@@ -191,23 +210,45 @@ fn lists_certificates_without_a_pin() {
     let t = TestToken::new(false);
     let (code, resp) = call(nfse_list_certificates, &json!({"module": softhsm_module()}));
     assert_eq!(code, NFSE_OK, "{resp}");
-    let tokens = resp["tokens"].as_array().unwrap();
-    assert_eq!(tokens.len(), 1, "{resp}");
-    assert_eq!(tokens[0]["label"], "A3-TEST");
-    let certs = tokens[0]["certificates"].as_array().unwrap();
+    let certs = resp["certificates"].as_array().unwrap();
     assert_eq!(certs.len(), 1, "{resp}");
-    assert_eq!(certs[0]["id"], "01");
-    assert_eq!(certs[0]["label"], "signing");
-    assert_eq!(certs[0]["usable"], true);
+    let c = &certs[0];
+    assert_eq!(c["token_label"], "A3-TEST");
+    assert_eq!(c["id"], "01");
+    assert_eq!(c["label"], "signing");
+    assert_eq!(c["usable"], true);
+    assert_eq!(c["holder"], "EMPRESA TESTE");
+    assert_eq!(c["cnpj"], "12345678000195");
+    assert_eq!(c["cpf"], Value::Null);
     assert!(
-        certs[0]["subject"]
+        c["subject"]
             .as_str()
             .unwrap()
             .contains("EMPRESA TESTE:12345678000195")
     );
-    assert!(certs[0]["not_after"].as_str().unwrap().starts_with("20"));
-    let der = B64.decode(certs[0]["der_b64"].as_str().unwrap()).unwrap();
+    assert!(c["not_after"].as_str().unwrap().starts_with("20"));
+    let der = B64.decode(c["der_b64"].as_str().unwrap()).unwrap();
     assert_eq!(der, t.der("client.pem"));
+}
+
+#[test]
+fn usable_only_leaves_out_certificates_that_cannot_sign() {
+    let Some(_g) = ready() else { return };
+    let t = TestToken::new(false);
+    t.add_self_signed("02", "EXPIRED LTDA:11111111000111", -90, -1);
+    let all = json!({"module": softhsm_module()});
+    let (_, resp) = call(nfse_list_certificates, &all);
+    assert_eq!(resp["certificates"].as_array().unwrap().len(), 2, "{resp}");
+    let usable = json!({"module": softhsm_module(), "usable_only": true});
+    let (code, resp) = call(nfse_list_certificates, &usable);
+    assert_eq!(code, NFSE_OK, "{resp}");
+    let ids: Vec<&str> = resp["certificates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["01"]);
 }
 
 #[test]
@@ -237,6 +278,28 @@ fn a_wrong_pin_is_reported_as_such() {
 }
 
 #[test]
+fn opening_checks_the_certificate_belongs_to_the_cnpj() {
+    let Some(_g) = ready() else { return };
+    let t = TestToken::new(false);
+    let (code, s, resp) = open(&json!({
+        "module": softhsm_module(), "pin": PIN, "key_id": "01", "cnpj": "12345678000195",
+    }));
+    assert_eq!(code, NFSE_OK, "{resp}");
+    assert_eq!(resp["certificate_b64"], B64.encode(t.der("client.pem")));
+    assert_eq!(resp["certificate"]["cnpj"], "12345678000195");
+    unsafe { nfse_session_close(s) };
+
+    let (code, s, resp) = open(&json!({
+        "module": softhsm_module(), "pin": PIN, "cnpj": "99999999000199",
+    }));
+    assert_eq!(code, NFSE_ERR_CERTIFICATE_MISMATCH, "{resp}");
+    assert_eq!(resp["error"]["code"], "certificate_mismatch");
+    assert_eq!(resp["expected"], "99999999000199");
+    assert_eq!(resp["found"], "12345678000195");
+    assert!(s.is_null());
+}
+
+#[test]
 fn listing_and_sessions_can_follow_each_other() {
     let Some(_g) = ready() else { return };
     let _t = TestToken::new(false);
@@ -256,14 +319,12 @@ fn signs_a_dps_that_xmlsec_verifies() {
     let (id, xml) = unsigned_dps();
     let (code, s, resp) = open(&session_request());
     assert_eq!(code, NFSE_OK, "{resp}");
-    assert_eq!(resp["certificate_b64"], B64.encode(t.der("client.pem")));
     let (code, resp) = call_session(nfse_sign_dps, s, &json!({"xml": xml}));
     unsafe { nfse_session_close(s) };
     assert_eq!(code, NFSE_OK, "{resp}");
     assert_eq!(resp["id"], id.as_str());
-    let signed = resp["xml"].as_str().unwrap();
     let file = t.path("signed.xml");
-    std::fs::write(&file, signed).unwrap();
+    std::fs::write(&file, resp["xml"].as_str().unwrap()).unwrap();
     let out = Command::new("xmlsec1")
         .args(["--verify", "--trusted-pem"])
         .arg(t.path("ca.pem"))
@@ -291,45 +352,6 @@ fn refuses_to_sign_anything_but_an_unsigned_dps() {
     assert_eq!(code, NFSE_ERR_INPUT, "{resp}");
 }
 
-fn verify_challenge(t: &TestToken, resp: &Value, challenge: &[u8]) {
-    let mut signed = b"NFSE-LOGIN-V1\n".to_vec();
-    signed.extend_from_slice(challenge);
-    std::fs::write(t.path("challenge.bin"), &signed).unwrap();
-    let sig = B64.decode(resp["signature_b64"].as_str().unwrap()).unwrap();
-    std::fs::write(t.path("challenge.sig"), sig).unwrap();
-    run(
-        t.dir.path(),
-        "openssl",
-        &[
-            "x509",
-            "-in",
-            "client.pem",
-            "-pubkey",
-            "-noout",
-            "-out",
-            "client.pub",
-        ],
-    );
-    let out = Command::new("openssl")
-        .args([
-            "dgst",
-            "-sha256",
-            "-verify",
-            "client.pub",
-            "-signature",
-            "challenge.sig",
-            "challenge.bin",
-        ])
-        .current_dir(t.dir.path())
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
 #[test]
 fn signs_a_login_challenge_under_its_own_prefix() {
     let Some(_g) = ready() else { return };
@@ -346,7 +368,14 @@ fn signs_a_login_challenge_under_its_own_prefix() {
     assert_eq!(resp["algorithm"], "rsa-pkcs1-sha256");
     assert_eq!(resp["prefix"], "NFSE-LOGIN-V1\n");
     assert_eq!(resp["certificate_b64"], B64.encode(t.der("client.pem")));
-    verify_challenge(&t, &resp, &challenge);
+
+    let cert = openssl::x509::X509::from_der(&t.der("client.pem")).unwrap();
+    let key = cert.public_key().unwrap();
+    let mut v = openssl::sign::Verifier::new(openssl::hash::MessageDigest::sha256(), &key).unwrap();
+    v.update(b"NFSE-LOGIN-V1\n").unwrap();
+    v.update(&challenge).unwrap();
+    let sig = B64.decode(resp["signature_b64"].as_str().unwrap()).unwrap();
+    assert!(v.verify(&sig).unwrap());
 
     for bad in [
         json!({"challenge_b64": B64.encode([1u8; 15])}),
@@ -360,16 +389,21 @@ fn signs_a_login_challenge_under_its_own_prefix() {
     unsafe { nfse_session_close(s) };
 }
 
-fn submit_request(t: &TestToken, base: &str, xml: &str, id: &str) -> Value {
+fn connection(t: &TestToken, base: &str) -> Value {
     json!({
         "environment": "staging",
-        "signed_xml": xml,
-        "dps_id": id,
         "sefin_url": format!("{base}/SefinNacional"),
         "adn_url": base,
         "ca_bundle": t.path("ca.pem").to_str().unwrap(),
         "recovery_delays_ms": [10],
     })
+}
+
+fn with(mut base: Value, extra: Value) -> Value {
+    for (k, v) in extra.as_object().unwrap() {
+        base[k] = v.clone();
+    }
+    base
 }
 
 #[test]
@@ -384,7 +418,7 @@ fn submits_and_reports_the_issued_nfse() {
                 "application/json".into(),
                 format!(
                     r#"{{"chaveAcesso":"K1","nfseXmlGZipB64":"{}"}}"#,
-                    nfse::connector::gzip_b64(b"<NFSe>ok</NFSe>")
+                    nfse_core::connector::gzip_b64(b"<NFSe>ok</NFSe>")
                 ),
             ),
             _ => (404, "text/plain".into(), String::new()),
@@ -392,11 +426,11 @@ fn submits_and_reports_the_issued_nfse() {
     );
     let (code, s, resp) = open(&session_request());
     assert_eq!(code, NFSE_OK, "{resp}");
-    let (code, resp) = call_session(
-        nfse_submit,
-        s,
-        &submit_request(&t, &base, "<DPS>signed</DPS>", "DPS1"),
+    let req = with(
+        connection(&t, &base),
+        json!({"signed_xml": "<DPS>signed</DPS>", "dps_id": "DPS1"}),
     );
+    let (code, resp) = call_session(nfse_submit, s, &req);
     unsafe { nfse_session_close(s) };
     assert_eq!(code, NFSE_OK, "{resp}");
     assert_eq!(resp["chave_acesso"], "K1");
@@ -419,7 +453,11 @@ fn a_rejection_carries_the_rfb_messages() {
         }),
     );
     let (_, s, _) = open(&session_request());
-    let (code, resp) = call_session(nfse_submit, s, &submit_request(&t, &base, "<DPS/>", "DPS1"));
+    let req = with(
+        connection(&t, &base),
+        json!({"signed_xml": "<DPS/>", "dps_id": "DPS1"}),
+    );
+    let (code, resp) = call_session(nfse_submit, s, &req);
     unsafe { nfse_session_close(s) };
     assert_eq!(code, NFSE_ERR_REJECTED, "{resp}");
     assert_eq!(resp["error"]["code"], "rejected");
@@ -435,27 +473,69 @@ fn an_unknown_outcome_is_its_own_code() {
         Box::new(|_, _, _| (503, "text/plain".into(), "down".into())),
     );
     let (_, s, _) = open(&session_request());
-    let (code, resp) = call_session(nfse_submit, s, &submit_request(&t, &base, "<DPS/>", "DPS1"));
+    let req = with(
+        connection(&t, &base),
+        json!({"signed_xml": "<DPS/>", "dps_id": "DPS1"}),
+    );
+    let (code, resp) = call_session(nfse_submit, s, &req);
     unsafe { nfse_session_close(s) };
     assert_eq!(code, NFSE_ERR_UNKNOWN_OUTCOME, "{resp}");
     assert_eq!(resp["error"]["code"], "unknown_outcome");
+    assert_eq!(resp["dps_id"], "DPS1");
 }
 
 #[test]
-fn fetches_the_danfe() {
+fn looks_up_and_fetches_an_issued_nfse() {
     let Some(_g) = ready() else { return };
     let t = TestToken::new(false);
     let (base, seen) = serve(
         &t,
         Box::new(|method, path, _| match (method, path) {
+            ("GET", "/SefinNacional/dps/DPS9") => (
+                200,
+                "application/json".into(),
+                r#"{"chaveAcesso":"K1"}"#.into(),
+            ),
+            ("GET", "/SefinNacional/nfse/K1") => (
+                200,
+                "application/json".into(),
+                format!(
+                    r#"{{"chaveAcesso":"K1","nfseXmlGZipB64":"{}"}}"#,
+                    nfse_core::connector::gzip_b64(b"<NFSe>K1</NFSe>")
+                ),
+            ),
             ("GET", "/danfse/K1") => (200, "application/pdf".into(), "%PDF-1.4".into()),
             _ => (404, "text/plain".into(), String::new()),
         }),
     );
     let (_, s, _) = open(&session_request());
-    let mut req = submit_request(&t, &base, "", "");
-    req["chave_acesso"] = json!("K1");
-    let (code, resp) = call_session(nfse_fetch_danfe, s, &req);
+    let conn = connection(&t, &base);
+    let (code, resp) = call_session(
+        nfse_lookup,
+        s,
+        &with(conn.clone(), json!({"dps_id": "DPS9"})),
+    );
+    assert_eq!(code, NFSE_OK, "{resp}");
+    assert_eq!(resp["chave_acesso"], "K1");
+    let (code, resp) = call_session(
+        nfse_lookup,
+        s,
+        &with(conn.clone(), json!({"dps_id": "DPS8"})),
+    );
+    assert_eq!(code, NFSE_OK, "{resp}");
+    assert_eq!(resp["chave_acesso"], Value::Null);
+    let (code, resp) = call_session(
+        nfse_fetch_nfse,
+        s,
+        &with(conn.clone(), json!({"chave_acesso": "K1"})),
+    );
+    assert_eq!(code, NFSE_OK, "{resp}");
+    assert_eq!(resp["xml"], "<NFSe>K1</NFSe>");
+    let (code, resp) = call_session(
+        nfse_fetch_danfe,
+        s,
+        &with(conn, json!({"chave_acesso": "K1"})),
+    );
     unsafe { nfse_session_close(s) };
     assert_eq!(code, NFSE_OK, "{resp} {:?}", seen.lock().unwrap().requests);
     assert_eq!(

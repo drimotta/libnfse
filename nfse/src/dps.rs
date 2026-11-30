@@ -6,10 +6,10 @@
 //! start/end tag pairs, C14N escaping), so the canonical form of `infDPS` is
 //! its own bytes plus the inherited default namespace declaration.
 
-use crate::input::GENERATED;
-use crate::schema;
 #[allow(unused_imports)]
 use crate::error::{Context as _, Error, Kind, Result};
+use crate::input::GENERATED;
+use crate::schema;
 const KIND: Kind = Kind::Input;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -23,7 +23,8 @@ pub const APP_VERSION: &str = concat!("nfse-cli_", env!("CARGO_PKG_VERSION"));
 const DSIG_NS: &str = "http://www.w3.org/2000/09/xmldsig#";
 const C14N: &str = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Environment {
     /// "Produção restrita" (homologação), `tpAmb` 2.
     Staging,
@@ -203,7 +204,7 @@ impl Dps {
 
 /// What a person is asked to approve before a DPS is signed, read from the
 /// document itself rather than from anything sent alongside it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Summary {
     pub id: String,
     pub environment: Environment,
@@ -235,10 +236,9 @@ impl Summary {
             }
             node.get(*last)?.as_str().map(str::to_string)
         };
-        let first = |parent: &str, names: &[&str]| {
-            names.iter().find_map(|n| at(&[parent, n]))
-        };
-        let need = |path: &[&str]| at(path).context_as(KIND, format!("the DPS has no {}", path.join("/")));
+        let first = |parent: &str, names: &[&str]| names.iter().find_map(|n| at(&[parent, n]));
+        let need =
+            |path: &[&str]| at(path).context_as(KIND, format!("the DPS has no {}", path.join("/")));
         Ok(Summary {
             environment: match need(&["tpAmb"])?.as_str() {
                 "1" => Environment::Production,

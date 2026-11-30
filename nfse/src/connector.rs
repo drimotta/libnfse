@@ -3,10 +3,10 @@
 //! PDF) over mutual TLS.
 
 use crate::dps::Environment;
-use crate::http::Client;
-use crate::tls::TokenTls;
 #[allow(unused_imports)]
 use crate::error::{Context as _, Error, Kind, Result};
+use crate::http::Client;
+use crate::tls::TokenTls;
 const KIND: Kind = Kind::Network;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -93,7 +93,6 @@ pub fn error_messages(body: &Value) -> Vec<String> {
     out
 }
 
-
 #[derive(Debug, Clone)]
 pub struct Issued {
     pub chave_acesso: String,
@@ -145,11 +144,7 @@ impl Connector {
     /// Sends the signed DPS. When the outcome is uncertain (network error,
     /// 5xx), looks the DPS id up instead of sending it again, and sends the
     /// same bytes once more only if it is still unknown.
-    pub fn submit_dps(
-        &self,
-        signed_xml: &str,
-        dps_id: &str,
-    ) -> Result<Issued> {
+    pub fn submit_dps(&self, signed_xml: &str, dps_id: &str) -> Result<Issued> {
         let unknown = |message: String| Error::UnknownOutcome {
             dps_id: dps_id.to_string(),
             message,

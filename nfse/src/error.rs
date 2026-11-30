@@ -21,7 +21,10 @@ pub enum Error {
     PinLocked,
     /// The chosen certificate is not the one of the expected CNPJ.
     #[error("the certificate is for {}, not {expected}", found.as_deref().unwrap_or("no CNPJ"))]
-    CertificateMismatch { expected: String, found: Option<String> },
+    CertificateMismatch {
+        expected: String,
+        found: Option<String>,
+    },
     /// The RFB rejected the DPS, with its reasons.
     #[error("DPS rejected: {}", .0.join("; "))]
     Rejected(Vec<String>),
@@ -152,8 +155,8 @@ mod tests {
     #[cfg(feature = "token")]
     #[test]
     fn pin_errors_from_the_token_are_their_own_variants() {
-        use cryptoki::error::{Error as C, RvError};
         use cryptoki::context::Function;
+        use cryptoki::error::{Error as C, RvError};
         let wrong = C::Pkcs11(RvError::PinIncorrect, Function::Login);
         assert!(matches!(Error::from(wrong), Error::Pin));
         let locked = C::Pkcs11(RvError::PinLocked, Function::Login);
