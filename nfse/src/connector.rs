@@ -38,6 +38,24 @@ impl Endpoints {
     }
 }
 
+const PRODUCTION_ADN: &str = "https://adn.nfse.gov.br";
+const STAGING_ADN: &str = "https://adn.producaorestrita.nfse.gov.br";
+
+/// Where ADN's municipal parameters are read. Production's in both
+/// environments: they are each municipality's real settings, and the
+/// restricted environment's /parametrizacao answers every request with an
+/// empty 404 (checked with a CNPJ certificate on 2026-12-01, when
+/// production's answered). A stand-in ADN, in tests, answers for itself.
+pub fn parameters_base(adn: &str) -> String {
+    let adn = adn.trim_end_matches('/');
+    let base = if adn == STAGING_ADN {
+        PRODUCTION_ADN
+    } else {
+        adn
+    };
+    format!("{base}/parametrizacao")
+}
+
 pub fn gzip_b64(data: &[u8]) -> String {
     let mut gz = GzEncoder::new(Vec::new(), Compression::default());
     gz.write_all(data).expect("in-memory write");
@@ -248,7 +266,7 @@ impl Connector {
         date: &str,
     ) -> Result<MunicipalRate> {
         let url = municipal_rate_url(
-            &self.endpoints.adn,
+            &parameters_base(&self.endpoints.adn),
             municipality,
             c_trib_nac,
             c_trib_mun,
@@ -302,10 +320,11 @@ fn digits(text: &str, n: usize) -> bool {
     text.len() == n && text.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// The ADN query for a service code: the code dotted (undotted it is
-/// refused), the date ISO (ADN reads other dates month first).
+/// The ADN query for a service code under `parameters` (see
+/// [`parameters_base`]): the code dotted (undotted it is refused), the date
+/// ISO (ADN reads other dates month first).
 pub fn municipal_rate_url(
-    adn: &str,
+    parameters: &str,
     municipality: &str,
     c_trib_nac: &str,
     c_trib_mun: &str,
@@ -331,7 +350,7 @@ pub fn municipal_rate_url(
         &c_trib_nac[4..]
     );
     Ok(format!(
-        "{adn}/parametrizacao/{municipality}/{service}/{date}/aliquota"
+        "{parameters}/{municipality}/{service}/{date}/aliquota"
     ))
 }
 
@@ -407,9 +426,31 @@ mod tests {
     }
 
     #[test]
+    fn municipal_parameters_come_from_production_adn_in_both_environments() {
+        for env in [Environment::Staging, Environment::Production] {
+            assert_eq!(
+                parameters_base(&Endpoints::for_env(env).adn),
+                "https://adn.nfse.gov.br/parametrizacao"
+            );
+        }
+        assert_eq!(
+            parameters_base("https://localhost:8443"),
+            "https://localhost:8443/parametrizacao",
+            "a stand-in ADN answers for itself"
+        );
+    }
+
+    #[test]
     fn a_municipal_rate_url_takes_the_dotted_service_and_an_iso_date() {
         assert_eq!(
-            municipal_rate_url("https://adn", "3106200", "010101", "001", "2026-12-01").unwrap(),
+            municipal_rate_url(
+                "https://adn/parametrizacao",
+                "3106200",
+                "010101",
+                "001",
+                "2026-12-01"
+            )
+            .unwrap(),
             "https://adn/parametrizacao/3106200/01.01.01.001/2026-12-01/aliquota"
         );
         for (mun, nac, code, date) in [
@@ -421,7 +462,7 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    municipal_rate_url("https://adn", mun, nac, code, date),
+                    municipal_rate_url("https://adn/parametrizacao", mun, nac, code, date),
                     Err(Error::Input(_))
                 ),
                 "{mun} {nac} {code} {date}"
