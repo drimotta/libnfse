@@ -4,23 +4,39 @@ official XSD package: DPS_v1.01.xsd and tiposComplexos_v1.01.xsd.
 
 Usage: tools/xsd2schema.py <dir with the XSDs> <output .txt>
 
-Output: one element per line, "indent name min max type"; "(choice)" or
-"(choice?)" (optional choice) groups the elements indented below it.
+Output: one element per line, "indent name min max type | description";
+"(choice)" or "(choice?)" (optional choice) groups the elements indented
+below it. The description is the element's xs:documentation, or its simple
+type's, on one line.
 """
+import re
 import sys
 import xml.etree.ElementTree as ET
 
 XS = "{http://www.w3.org/2001/XMLSchema}"
 
 
+SIMPLE = {}
+
+
 def load(directory):
     types = {}
-    for name in ["tiposComplexos_v1.01.xsd", "DPS_v1.01.xsd"]:
+    for name in ["tiposComplexos_v1.01.xsd", "DPS_v1.01.xsd", "tiposSimples_v1.01.xsd"]:
         root = ET.parse(f"{directory}/{name}").getroot()
         for ct in root.iter(XS + "complexType"):
             if ct.get("name"):
                 types[ct.get("name")] = ct
+        for st in root.iter(XS + "simpleType"):
+            if st.get("name"):
+                SIMPLE[st.get("name")] = st
     return types
+
+
+def documentation(node):
+    if node is None:
+        return ""
+    text = node.findtext(f"{XS}annotation/{XS}documentation") or ""
+    return re.sub(r"\s+", " ", text.replace("|", "/")).strip()
 
 
 def occurs(node):
@@ -37,7 +53,8 @@ def emit(out, types, particle, indent, stack):
         if name is None:
             raise SystemExit(f"element without a name: {particle.attrib}")
         mn, mx = occurs(particle)
-        out.append(f"{pad}{name} {mn} {mx} {ty}")
+        doc = documentation(particle) or documentation(SIMPLE.get(ty))
+        out.append(f"{pad}{name} {mn} {mx} {ty}" + (f" | {doc}" if doc else ""))
         if ty in types:
             if ty in stack:
                 raise SystemExit(f"recursive type {ty}")

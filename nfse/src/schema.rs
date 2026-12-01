@@ -2,9 +2,9 @@
 //! The DPS element tree (XSD v1.01), used to validate input, merge overrides
 //! and serialize `infDPS` in schema order.
 //!
-//! The tree is generated from the XSD into `dps_schema.txt`: one element per
-//! line, `indent name min max type`, with `(choice)` grouping the elements
-//! indented below it.
+//! The tree is generated from the XSD into `schema/*.txt`: one element per
+//! line, `indent name min max type | description`, with `(choice)` grouping
+//! the elements indented below it.
 
 use crate::dps::Environment;
 use serde_json::{Map, Value};
@@ -17,6 +17,9 @@ pub struct Elem {
     /// `None` means unbounded.
     pub max: Option<u32>,
     pub ty: String,
+    /// The XSD's description of the element (or of its simple type), in
+    /// Portuguese; empty when it has none.
+    pub doc: String,
     pub items: Vec<Item>,
 }
 
@@ -96,6 +99,7 @@ pub fn parse(text: &str) -> Result<Elem, String> {
 
 fn parse_elem(lines: &[(usize, &str)], pos: &mut usize) -> Result<Elem, String> {
     let (indent, line) = lines[*pos];
+    let (line, doc) = line.split_once(" | ").unwrap_or((line, ""));
     let parts: Vec<&str> = line.split_whitespace().collect();
     let [name, min, max, ty] = parts[..] else {
         return Err(format!("bad schema line: {line}"));
@@ -109,6 +113,7 @@ fn parse_elem(lines: &[(usize, &str)], pos: &mut usize) -> Result<Elem, String> 
             Some(max.parse().map_err(|_| format!("bad max: {line}"))?)
         },
         ty: ty.to_string(),
+        doc: doc.trim().to_string(),
         items: Vec::new(),
     };
     *pos += 1;
@@ -368,6 +373,38 @@ root 1 1 T
         );
         assert_eq!(b.choice_siblings("c"), ["d"]);
         assert!(root.child("f").unwrap().repeats());
+    }
+
+    #[test]
+    fn keeps_the_text_after_a_bar_as_the_official_description() {
+        let root =
+            parse("root 1 1 T | The root\n  a 1 1 TA | Code: 1 - one; 2 - two\n  b 0 1 TB\n")
+                .unwrap();
+        assert_eq!(root.doc, "The root");
+        assert_eq!(root.child("a").unwrap().doc, "Code: 1 - one; 2 - two");
+        assert_eq!(root.child("b").unwrap().doc, "");
+    }
+
+    #[test]
+    fn real_schema_carries_the_xsd_descriptions() {
+        let serv = inf_dps(Environment::Staging).child("serv").unwrap();
+        let place = serv
+            .child("locPrest")
+            .unwrap()
+            .child("cLocPrestacao")
+            .unwrap();
+        assert!(
+            place.doc.contains("município onde o serviço foi prestado"),
+            "{}",
+            place.doc
+        );
+        let toma = inf_dps(Environment::Production).child("toma").unwrap();
+        assert!(
+            toma.child("cNaoNIF")
+                .unwrap()
+                .doc
+                .contains("Dispensado do NIF")
+        );
     }
 
     #[test]

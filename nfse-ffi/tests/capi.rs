@@ -205,6 +205,13 @@ fn describes_the_dps_layout_of_each_environment() {
     );
     assert_eq!(competence["type"], "TSData");
     assert_eq!(element(tree, "prest/IM")["min"], 0);
+    // Each element carries the XSD's description, for labels and hints.
+    assert!(
+        element(tree, "serv/locPrest/cLocPrestacao")["doc"]
+            .as_str()
+            .unwrap()
+            .contains("município onde o serviço foi prestado")
+    );
 
     // A choice lists its members, and says whether it may be left out.
     let prest = element(tree, "prest");
