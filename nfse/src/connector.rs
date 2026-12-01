@@ -122,6 +122,9 @@ pub struct Connector {
     endpoints: Endpoints,
     /// Waits between lookups after an uncertain submission.
     pub recovery_delays: Vec<Duration>,
+    /// Waits between the queries of a scan of municipal codes, to be light
+    /// on ADN.
+    pub scan_delay: Duration,
 }
 
 impl Connector {
@@ -130,6 +133,7 @@ impl Connector {
             client: Client::new(tls),
             endpoints,
             recovery_delays: [2, 5, 10].map(Duration::from_secs).to_vec(),
+            scan_delay: Duration::from_millis(100),
         }
     }
 
@@ -280,6 +284,55 @@ impl Connector {
         parse_municipal_rate(&service, resp.status, &resp.body)
     }
 
+    /// The municipality's codes under a cTribNac on a date. ADN has no
+    /// route that lists them, so this asks for 001, 002 and on, until
+    /// `max_misses` in a row are missing or `cap` codes were asked, one
+    /// TLS client and so one PIN for all of it.
+    pub fn municipal_codes(
+        &self,
+        municipality: &str,
+        c_trib_nac: &str,
+        date: &str,
+        max_misses: u32,
+        cap: u32,
+    ) -> Result<MunicipalCodes> {
+        let parameters = parameters_base(&self.endpoints.adn);
+        let url = format!("{parameters}/{municipality}/convenio");
+        if !digits(municipality, 7) {
+            return Err(Error::Input(format!(
+                "not a municipality code: {municipality}"
+            )));
+        }
+        let resp = self
+            .client
+            .request("GET", &url, "application/json", None)
+            .context_as(KIND, "convênio")?;
+        let agreement = match resp.status {
+            200 => serde_json::from_slice::<Value>(&resp.body)
+                .ok()
+                .and_then(|v| v.get("parametrosConvenio").cloned())
+                .filter(|v| !v.is_null()),
+            404 => None,
+            status => bail!("convênio of {municipality}: HTTP {status}"),
+        };
+        let mut codes = Vec::new();
+        let mut misses = 0;
+        for n in 1..=cap.min(999) {
+            std::thread::sleep(self.scan_delay);
+            let rate = self.municipal_rate(municipality, c_trib_nac, &format!("{n:03}"), date)?;
+            if rate.found {
+                misses = 0;
+                codes.push(rate);
+            } else {
+                misses += 1;
+                if misses >= max_misses {
+                    break;
+                }
+            }
+        }
+        Ok(MunicipalCodes { agreement, codes })
+    }
+
     /// The DANFSe PDF for an access key.
     pub fn fetch_danfe(&self, chave: &str) -> Result<Vec<u8>> {
         let url = format!("{}/danfse/{chave}", self.endpoints.adn);
@@ -402,6 +455,15 @@ pub fn parse_municipal_rate(service: &str, status: u16, body: &[u8]) -> Result<M
             }
         ),
     }
+}
+
+/// What ADN's municipal parameters say of a municipality under a national
+/// service code: its convênio (`parametrosConvenio`, None when it has no
+/// active one) and the municipal codes found, with their rates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MunicipalCodes {
+    pub agreement: Option<Value>,
+    pub codes: Vec<MunicipalRate>,
 }
 
 enum PostError {

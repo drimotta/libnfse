@@ -276,6 +276,25 @@ mod token {
         }
     }
 
+    /// The municipal codes a municipality has under a cTribNac on a date,
+    /// with their rates, and its convênio: a scan of ADN's municipal
+    /// parameters in one session.
+    ///
+    /// # Safety
+    /// As [`nfse_sign_dps`].
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn nfse_municipal_codes(
+        s: *mut NfseSession,
+        request: *const c_char,
+        response: *mut *mut c_char,
+    ) -> i32 {
+        unsafe {
+            exchange(request, response, |req| {
+                api::municipal_codes(session(s)?, req)
+            })
+        }
+    }
+
     /// Logs out and releases the session. NULL is ignored.
     ///
     /// # Safety

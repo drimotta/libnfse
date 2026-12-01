@@ -234,3 +234,83 @@ fn looks_up_the_iss_rate_of_a_municipal_service_code() {
     assert_eq!(missing.rate, None);
     assert_eq!(missing.message, "Não há alíquota para o serviço.");
 }
+
+#[test]
+fn scans_a_municipality_for_its_codes_under_a_national_one() {
+    let Some(_g) = ready() else { return };
+    let t = TestToken::new(false);
+    let (base, seen) = serve(
+        &t,
+        Box::new(|_, path, _| {
+            let rate = |aliq: &str| {
+                format!(
+                    r#"{{"aliquotas":{{"x":[{{"Incidencia":"SIM","Aliq":{aliq},"DtIni":"2023-01-02T00:00:00","DtFim":null}}]}},"mensagem":"ok"}}"#
+                )
+            };
+            match path {
+                "/parametrizacao/3106200/convenio" => (
+                    200,
+                    "application/json".into(),
+                    r#"{"parametrosConvenio":{"aderenteAmbienteNacional":1,"aderenteEmissorNacional":1},"mensagem":"ok"}"#.into(),
+                ),
+                "/parametrizacao/3106200/01.01.01.001/2026-12-01/aliquota" => (200, "application/json".into(), rate("5.00")),
+                "/parametrizacao/3106200/01.01.01.002/2026-12-01/aliquota" => (200, "application/json".into(), rate("2.00")),
+                "/parametrizacao/3106200/01.01.01.004/2026-12-01/aliquota" => (200, "application/json".into(), rate("3.50")),
+                _ => (
+                    404,
+                    "application/json".into(),
+                    r#"{"aliquotas":null,"mensagem":"none"}"#.into(),
+                ),
+            }
+        }),
+    );
+    let found = connector(&t, &base)
+        .municipal_codes("3106200", "010101", "2026-12-01", 3, 50)
+        .unwrap();
+    assert_eq!(
+        found.agreement.unwrap()["aderenteEmissorNacional"],
+        serde_json::json!(1)
+    );
+    let codes: Vec<_> = found
+        .codes
+        .iter()
+        .map(|r| (r.service.as_str(), r.rate))
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            ("01.01.01.001", Some(5.0)),
+            ("01.01.01.002", Some(2.0)),
+            ("01.01.01.004", Some(3.5))
+        ]
+    );
+    // The convênio, then 001 to 007: three misses after 004 end the scan.
+    let asked = seen.lock().unwrap().requests.len();
+    assert_eq!(asked, 8);
+}
+
+#[test]
+fn a_scan_stops_at_its_cap_and_a_municipality_without_convenio_has_none() {
+    let Some(_g) = ready() else { return };
+    let t = TestToken::new(false);
+    let (base, seen) = serve(
+        &t,
+        Box::new(|_, path, _| {
+            if path.ends_with("/aliquota") {
+                (200, "application/json".into(), r#"{"aliquotas":{"x":[{"Incidencia":"SIM","Aliq":5,"DtIni":"2023-01-02T00:00:00","DtFim":null}]},"mensagem":"ok"}"#.into())
+            } else {
+                (
+                    404,
+                    "application/json".into(),
+                    r#"{"parametrosConvenio":null,"mensagem":"inativo"}"#.into(),
+                )
+            }
+        }),
+    );
+    let found = connector(&t, &base)
+        .municipal_codes("3106200", "010101", "2026-12-01", 3, 4)
+        .unwrap();
+    assert!(found.agreement.is_none());
+    assert_eq!(found.codes.len(), 4);
+    assert_eq!(seen.lock().unwrap().requests.len(), 5);
+}

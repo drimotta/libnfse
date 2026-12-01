@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 use crate::certificate::CertificateInfo;
-use crate::connector::{Connector, Endpoints, Issued, MunicipalRate};
+use crate::connector::{Connector, Endpoints, Issued, MunicipalCodes, MunicipalRate};
 use crate::dps::{self, Dps, Environment, Signer};
 use crate::error::{Error, Kind, Result};
 use crate::pkcs11::{self, Token};
@@ -225,6 +225,19 @@ impl Client {
     ) -> Result<MunicipalRate> {
         self.connector
             .municipal_rate(municipality, c_trib_nac, c_trib_mun, date)
+    }
+
+    /// A municipality's codes under a cTribNac on a date, and its convênio.
+    pub fn municipal_codes(
+        &self,
+        municipality: &str,
+        c_trib_nac: &str,
+        date: &str,
+        max_misses: u32,
+        cap: u32,
+    ) -> Result<MunicipalCodes> {
+        self.connector
+            .municipal_codes(municipality, c_trib_nac, date, max_misses, cap)
     }
 
     /// The DANFSe PDF.

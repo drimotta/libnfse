@@ -200,6 +200,16 @@ int32_t nfse_fetch_danfe(struct nfse_session *s, const char *request, char **res
 int32_t nfse_municipal_rate(struct nfse_session *s, const char *request, char **response);
 
 /*
+ The municipal codes a municipality has under a cTribNac on a date,
+ with their rates, and its convênio: a scan of ADN's municipal
+ parameters in one session.
+
+ # Safety
+ As [`nfse_sign_dps`].
+ */
+int32_t nfse_municipal_codes(struct nfse_session *s, const char *request, char **response);
+
+/*
  Logs out and releases the session. NULL is ignored.
 
  # Safety

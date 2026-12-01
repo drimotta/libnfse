@@ -328,4 +328,39 @@ mod token {
             "valid_from": r.valid_from, "valid_to": r.valid_to, "message": r.message,
         }))
     }
+
+    #[derive(Deserialize)]
+    pub(crate) struct Scan {
+        #[serde(flatten)]
+        connection: Connection,
+        municipality: String,
+        c_trib_nac: String,
+        /// YYYY-MM-DD.
+        date: String,
+        /// Missing codes in a row that end the scan.
+        max_misses: Option<u32>,
+        /// Codes asked at most.
+        cap: Option<u32>,
+    }
+
+    pub(crate) fn municipal_codes(s: &Session, req: Scan) -> Result<Value> {
+        let found = req.connection.client(s)?.municipal_codes(
+            &req.municipality,
+            &req.c_trib_nac,
+            &req.date,
+            req.max_misses.unwrap_or(5),
+            req.cap.unwrap_or(50),
+        )?;
+        let codes: Vec<Value> = found
+            .codes
+            .iter()
+            .map(|r| {
+                json!({
+                    "code": r.service.rsplit('.').next(), "service": r.service, "incidence": r.incidence,
+                    "rate": r.rate, "valid_from": r.valid_from, "valid_to": r.valid_to,
+                })
+            })
+            .collect();
+        Ok(json!({ "agreement": found.agreement, "codes": codes }))
+    }
 }
