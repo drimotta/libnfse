@@ -98,9 +98,10 @@ pub(crate) fn dps_schema(req: Layout) -> Result<Value> {
     }))
 }
 
-/// An element as `{name, min, max, type, doc, items}`; `max` is null when
-/// unbounded, `doc` is the XSD's description (Portuguese, may be empty), and
-/// a choice item is `{choice: [elements], optional}`.
+/// An element as `{name, min, max, type, doc, codes, items}`; `max` is null
+/// when unbounded, `doc` is the XSD's description (Portuguese, may be empty),
+/// `codes` the `{code, doc}` its type allows (empty when not coded), and a
+/// choice item is `{choice: [elements], optional}`.
 fn elem_json(e: &Elem) -> Value {
     let items: Vec<Value> = e
         .items
@@ -113,7 +114,12 @@ fn elem_json(e: &Elem) -> Value {
             }),
         })
         .collect();
-    json!({"name": e.name, "min": e.min, "max": e.max, "type": e.ty, "doc": e.doc, "items": items})
+    let codes: Vec<Value> = e
+        .codes
+        .iter()
+        .map(|c| json!({"code": c.code, "doc": c.doc}))
+        .collect();
+    json!({"name": e.name, "min": e.min, "max": e.max, "type": e.ty, "doc": e.doc, "codes": codes, "items": items})
 }
 
 #[cfg(feature = "token")]

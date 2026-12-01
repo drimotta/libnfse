@@ -205,6 +205,12 @@ fn describes_the_dps_layout_of_each_environment() {
     );
     assert_eq!(competence["type"], "TSData");
     assert_eq!(element(tree, "prest/IM")["min"], 0);
+    // A coded element lists its codes and their meanings; others none.
+    assert_eq!(
+        element(tree, "tpEmit")["codes"],
+        json!([{"code": "1", "doc": "Prestador"}, {"code": "2", "doc": "Tomador"}, {"code": "3", "doc": "Intermediário"}])
+    );
+    assert_eq!(competence["codes"], json!([]));
     // Each element carries the XSD's description, for labels and hints.
     assert!(
         element(tree, "serv/locPrest/cLocPrestacao")["doc"]

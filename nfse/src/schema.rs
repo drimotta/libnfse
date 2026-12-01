@@ -8,6 +8,7 @@
 
 use crate::dps::Environment;
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 #[derive(Debug, Clone)]
@@ -20,7 +21,16 @@ pub struct Elem {
     /// The XSD's description of the element (or of its simple type), in
     /// Portuguese; empty when it has none.
     pub doc: String,
+    /// The codes its simple type allows, with their meaning in the XSD
+    /// (Portuguese), in the XSD's order; empty when the type is not coded.
+    pub codes: Vec<Code>,
     pub items: Vec<Item>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Code {
+    pub code: String,
+    pub doc: String,
 }
 
 #[derive(Debug, Clone)]
@@ -70,16 +80,60 @@ impl Elem {
 
 /// The `infDPS` element of the layout each environment accepts. Staging
 /// ("produção restrita") already runs a newer v1.01 XSD than production.
-/// Regenerate with `tools/xsd2schema.py` when the XSD package changes.
+/// Regenerate with `tools/xsd2schema.py` and `tools/xsd2codes.py` when the
+/// XSD package changes.
 pub fn inf_dps(env: Environment) -> &'static Elem {
     static PRODUCTION: OnceLock<Elem> = OnceLock::new();
     static STAGING: OnceLock<Elem> = OnceLock::new();
+    let load = |tree: &str, codes: &str| {
+        let mut root = parse(tree).expect("valid DPS schema");
+        attach_codes(&mut root, &parse_codes(codes).expect("valid DPS codes"));
+        root
+    };
     match env {
         Environment::Production => PRODUCTION.get_or_init(|| {
-            parse(include_str!("schema/production.txt")).expect("valid DPS schema")
+            load(
+                include_str!("schema/production.txt"),
+                include_str!("schema/production-codes.txt"),
+            )
         }),
-        Environment::Staging => STAGING
-            .get_or_init(|| parse(include_str!("schema/staging.txt")).expect("valid DPS schema")),
+        Environment::Staging => STAGING.get_or_init(|| {
+            load(
+                include_str!("schema/staging.txt"),
+                include_str!("schema/staging-codes.txt"),
+            )
+        }),
+    }
+}
+
+/// `type code | meaning` lines into the codes of each type, in order.
+pub fn parse_codes(text: &str) -> Result<HashMap<String, Vec<Code>>, String> {
+    let mut types: HashMap<String, Vec<Code>> = HashMap::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (head, doc) = line.split_once(" | ").unwrap_or((line, ""));
+        let [ty, code] = head.split_whitespace().collect::<Vec<_>>()[..] else {
+            return Err(format!("bad code line: {line}"));
+        };
+        types.entry(ty.to_string()).or_default().push(Code {
+            code: code.to_string(),
+            doc: doc.trim().to_string(),
+        });
+    }
+    Ok(types)
+}
+
+fn attach_codes(elem: &mut Elem, types: &HashMap<String, Vec<Code>>) {
+    if let Some(codes) = types.get(&elem.ty) {
+        elem.codes = codes.clone();
+    }
+    for item in &mut elem.items {
+        match item {
+            Item::Elem(e) => attach_codes(e, types),
+            Item::Choice(members, _) => members.iter_mut().for_each(|e| attach_codes(e, types)),
+        }
     }
 }
 
@@ -114,6 +168,7 @@ fn parse_elem(lines: &[(usize, &str)], pos: &mut usize) -> Result<Elem, String> 
         },
         ty: ty.to_string(),
         doc: doc.trim().to_string(),
+        codes: Vec::new(),
         items: Vec::new(),
     };
     *pos += 1;
@@ -405,6 +460,49 @@ root 1 1 T
                 .doc
                 .contains("Dispensado do NIF")
         );
+    }
+
+    #[test]
+    fn coded_elements_carry_their_codes_and_meanings() {
+        let inf = inf_dps(Environment::Production);
+        fn codes(e: &Elem) -> Vec<(&str, &str)> {
+            e.codes
+                .iter()
+                .map(|c| (c.code.as_str(), c.doc.as_str()))
+                .collect()
+        }
+        assert_eq!(
+            codes(inf.child("tpEmit").unwrap()),
+            [("1", "Prestador"), ("2", "Tomador"), ("3", "Intermediário")]
+        );
+        assert!(inf.child("dCompet").unwrap().codes.is_empty());
+        // The meaning of a code can differ by environment.
+        let mode = |env| {
+            let serv = inf_dps(env).child("serv").unwrap();
+            let md = serv.child("comExt").unwrap().child("mdPrestacao").unwrap();
+            codes(md)
+                .into_iter()
+                .map(|(c, d)| format!("{c} {d}"))
+                .collect::<Vec<_>>()
+        };
+        assert!(mode(Environment::Staging).contains(&"4 Consumo no Exterior".to_string()));
+        assert!(
+            mode(Environment::Production)
+                .contains(&"4 Movimento Temporário de Pessoas Físicas".to_string())
+        );
+    }
+
+    #[test]
+    fn every_code_of_the_xsd_has_a_meaning() {
+        for env in [Environment::Production, Environment::Staging] {
+            let mut stack = vec![inf_dps(env)];
+            while let Some(e) = stack.pop() {
+                for c in &e.codes {
+                    assert!(!c.doc.is_empty(), "{} {} has no meaning", e.ty, c.code);
+                }
+                stack.extend(e.children());
+            }
+        }
     }
 
     #[test]
