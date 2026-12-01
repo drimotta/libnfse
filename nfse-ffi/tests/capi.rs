@@ -629,3 +629,47 @@ fn looks_up_and_fetches_an_issued_nfse() {
         b"%PDF-1.4"
     );
 }
+
+#[test]
+fn looks_up_the_iss_rate_a_municipality_has_for_a_service_code() {
+    let Some(_g) = ready() else { return };
+    let t = TestToken::new(false);
+    let (base, _) = serve(
+        &t,
+        Box::new(|_, path, _| {
+            match path {
+            "/parametrizacao/3106200/01.01.01.001/2026-12-01/aliquota" => (
+                200,
+                "application/json".into(),
+                r#"{"aliquotas":{"01.01.01.001":[{"Incidencia":"SIM","Aliq":5.0,"DtIni":"2023-01-02T00:00:00","DtFim":null}]},"mensagem":"ok"}"#.into(),
+            ),
+            _ => (
+                404,
+                "application/json".into(),
+                r#"{"aliquotas":null,"mensagem":"sem alíquota"}"#.into(),
+            ),
+        }
+        }),
+    );
+    let (_, s, _) = open(&session_request());
+    let conn = connection(&t, &base);
+    let query = |code: &str| {
+        with(
+            conn.clone(),
+            json!({"municipality": "3106200", "c_trib_nac": "010101", "c_trib_mun": code, "date": "2026-12-01"}),
+        )
+    };
+    let (code, found) = call_session(nfse_municipal_rate, s, &query("001"));
+    let (_, missing) = call_session(nfse_municipal_rate, s, &query("009"));
+    let (bad, _) = call_session(nfse_municipal_rate, s, &query("1"));
+    unsafe { nfse_session_close(s) };
+    assert_eq!(code, NFSE_OK, "{found}");
+    assert_eq!(
+        found,
+        json!({"service": "01.01.01.001", "found": true, "incidence": "SIM", "rate": 5.0,
+               "valid_from": "2023-01-02", "valid_to": null, "message": "ok"})
+    );
+    assert_eq!(missing["found"], false);
+    assert_eq!(missing["message"], "sem alíquota");
+    assert_eq!(bad, NFSE_ERR_INPUT);
+}

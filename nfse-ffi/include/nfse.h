@@ -191,6 +191,15 @@ int32_t nfse_fetch_nfse(struct nfse_session *s, const char *request, char **resp
 int32_t nfse_fetch_danfe(struct nfse_session *s, const char *request, char **response);
 
 /*
+ The ISSQN rate a municipality has for a service code (cTribNac and
+ cTribMun) on a date, from ADN's municipal parameters.
+
+ # Safety
+ As [`nfse_sign_dps`].
+ */
+int32_t nfse_municipal_rate(struct nfse_session *s, const char *request, char **response);
+
+/*
  Logs out and releases the session. NULL is ignored.
 
  # Safety

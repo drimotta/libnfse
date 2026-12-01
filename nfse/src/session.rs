@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 use crate::certificate::CertificateInfo;
-use crate::connector::{Connector, Endpoints, Issued};
+use crate::connector::{Connector, Endpoints, Issued, MunicipalRate};
 use crate::dps::{self, Dps, Environment, Signer};
 use crate::error::{Error, Kind, Result};
 use crate::pkcs11::{self, Token};
@@ -213,6 +213,18 @@ impl Client {
     /// The NFS-e XML.
     pub fn fetch_nfse(&self, chave: &str) -> Result<String> {
         self.connector.fetch_xml(chave)
+    }
+
+    /// The ISSQN rate a municipality has for cTribNac + cTribMun on a date.
+    pub fn municipal_rate(
+        &self,
+        municipality: &str,
+        c_trib_nac: &str,
+        c_trib_mun: &str,
+        date: &str,
+    ) -> Result<MunicipalRate> {
+        self.connector
+            .municipal_rate(municipality, c_trib_nac, c_trib_mun, date)
     }
 
     /// The DANFSe PDF.

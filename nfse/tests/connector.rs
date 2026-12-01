@@ -2,7 +2,7 @@
 //! The connector against a local HTTPS server that requires a client
 //! certificate, with the client key on a SoftHSM token.
 
-use nfse::connector::{Connector, Endpoints, gunzip_b64, gzip_b64};
+use nfse::connector::{Connector, Endpoints, MunicipalRate, gunzip_b64, gzip_b64};
 use nfse::pkcs11::{Selection, Token};
 use nfse_testkit::*;
 use std::path::Path;
@@ -182,4 +182,55 @@ fn token_with_always_authenticate_key_works_through_renegotiation() {
     );
     connector(&t, &base).submit_dps("<DPS/>", "DPS1").unwrap();
     assert_eq!(seen.lock().unwrap().authenticated, 1);
+}
+
+#[test]
+fn looks_up_the_iss_rate_of_a_municipal_service_code() {
+    let Some(_g) = ready() else { return };
+    let t = TestToken::new(false);
+    let (base, _) = serve(
+        &t,
+        Box::new(|method, path, _| {
+            assert_eq!(method, "GET");
+            match path {
+                "/parametrizacao/3106200/01.01.01.001/2026-12-01/aliquota" => (
+                    200,
+                    "application/json".into(),
+                    r#"{"aliquotas":{"01.01.01.001":[{"Incidencia":"SIM","Aliq":5.00,"DtIni":"2023-01-02T00:00:00","DtFim":null}]},"mensagem":"Alíquotas recuperadas com sucesso."}"#.into(),
+                ),
+                "/parametrizacao/3106200/01.01.01.009/2026-12-01/aliquota" => (
+                    404,
+                    "application/json".into(),
+                    r#"{"aliquotas":null,"mensagem":"Não há alíquota para o serviço."}"#.into(),
+                ),
+                _ => (
+                    400,
+                    "application/json".into(),
+                    r#"{"aliquotas":null,"mensagem":"Chamada mal formada."}"#.into(),
+                ),
+            }
+        }),
+    );
+    let c = connector(&t, &base);
+    let found = c
+        .municipal_rate("3106200", "010101", "001", "2026-12-01")
+        .unwrap();
+    assert_eq!(
+        found,
+        MunicipalRate {
+            service: "01.01.01.001".into(),
+            found: true,
+            incidence: Some("SIM".into()),
+            rate: Some(5.0),
+            valid_from: Some("2023-01-02".into()),
+            valid_to: None,
+            message: "Alíquotas recuperadas com sucesso.".into(),
+        }
+    );
+    let missing = c
+        .municipal_rate("3106200", "010101", "009", "2026-12-01")
+        .unwrap();
+    assert!(!missing.found);
+    assert_eq!(missing.rate, None);
+    assert_eq!(missing.message, "Não há alíquota para o serviço.");
 }

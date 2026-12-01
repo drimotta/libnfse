@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Talks to Sefin Nacional (DPS submission, NFS-e lookup) and ADN (DANFSe
-//! PDF) over mutual TLS.
+//! PDF, municipal parameters) over mutual TLS.
 
 use crate::dps::Environment;
 #[allow(unused_imports)]
@@ -239,6 +239,29 @@ impl Connector {
         String::from_utf8(gunzip_b64(&xml)?).context_as(KIND, "NFS-e XML is not UTF-8")
     }
 
+    /// The ISSQN rate a municipality has for cTribNac + cTribMun on a date.
+    pub fn municipal_rate(
+        &self,
+        municipality: &str,
+        c_trib_nac: &str,
+        c_trib_mun: &str,
+        date: &str,
+    ) -> Result<MunicipalRate> {
+        let url = municipal_rate_url(
+            &self.endpoints.adn,
+            municipality,
+            c_trib_nac,
+            c_trib_mun,
+            date,
+        )?;
+        let service = url.split('/').rev().nth(2).unwrap_or_default().to_string();
+        let resp = self
+            .client
+            .request("GET", &url, "application/json", None)
+            .context_as(KIND, "municipal rate")?;
+        parse_municipal_rate(&service, resp.status, &resp.body)
+    }
+
     /// The DANFSe PDF for an access key.
     pub fn fetch_danfe(&self, chave: &str) -> Result<Vec<u8>> {
         let url = format!("{}/danfse/{chave}", self.endpoints.adn);
@@ -253,6 +276,112 @@ impl Connector {
             bail!("DANFSe response is not a PDF");
         }
         Ok(resp.body)
+    }
+}
+
+/// What a municipality's parameters say of a service code on a date
+/// (ADN `/parametrizacao/{municipio}/{servico}/{competencia}/aliquota`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MunicipalRate {
+    /// The complete code, II.SS.DD.CCC: cTribNac and cTribMun.
+    pub service: String,
+    /// Whether the municipality has the code on that date.
+    pub found: bool,
+    /// "SIM" or "NAO": whether the ISSQN is due.
+    pub incidence: Option<String>,
+    /// The ISSQN rate, in percent.
+    pub rate: Option<f64>,
+    /// YYYY-MM-DD.
+    pub valid_from: Option<String>,
+    pub valid_to: Option<String>,
+    /// ADN's own words.
+    pub message: String,
+}
+
+fn digits(text: &str, n: usize) -> bool {
+    text.len() == n && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The ADN query for a service code: the code dotted (undotted it is
+/// refused), the date ISO (ADN reads other dates month first).
+pub fn municipal_rate_url(
+    adn: &str,
+    municipality: &str,
+    c_trib_nac: &str,
+    c_trib_mun: &str,
+    date: &str,
+) -> Result<String> {
+    let iso = date.len() == 10
+        && date.bytes().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        });
+    if !digits(municipality, 7) || !digits(c_trib_nac, 6) || !digits(c_trib_mun, 3) || !iso {
+        return Err(Error::Input(format!(
+            "a rate query takes a 7-digit municipality, a 6-digit cTribNac, a 3-digit cTribMun and a YYYY-MM-DD date, not {municipality} {c_trib_nac} {c_trib_mun} {date}"
+        )));
+    }
+    let service = format!(
+        "{}.{}.{}.{c_trib_mun}",
+        &c_trib_nac[..2],
+        &c_trib_nac[2..4],
+        &c_trib_nac[4..]
+    );
+    Ok(format!(
+        "{adn}/parametrizacao/{municipality}/{service}/{date}/aliquota"
+    ))
+}
+
+/// ADN's answer: 200 with the rate in force, 404 when the municipality has
+/// no such code; anything else is an error.
+pub fn parse_municipal_rate(service: &str, status: u16, body: &[u8]) -> Result<MunicipalRate> {
+    let json: Option<Value> = serde_json::from_slice(body).ok();
+    let message = json
+        .as_ref()
+        .and_then(|v| text_field(v, "mensagem"))
+        .unwrap_or_default();
+    match (status, &json) {
+        (200, Some(v)) => {
+            let rate = v["aliquotas"]
+                .as_object()
+                .and_then(|m| m.get(service).or_else(|| m.values().next()))
+                .and_then(|list| list.as_array()?.first().cloned())
+                .ok_or_else(|| anyhow!("no rate for {service} in {v}"))?;
+            let day = |name: &str| {
+                rate[name]
+                    .as_str()
+                    .map(|d| d.chars().take(10).collect::<String>())
+            };
+            Ok(MunicipalRate {
+                service: service.into(),
+                found: true,
+                incidence: rate["Incidencia"].as_str().map(str::to_string),
+                rate: rate["Aliq"].as_f64(),
+                valid_from: day("DtIni"),
+                valid_to: day("DtFim"),
+                message,
+            })
+        }
+        (404, Some(_)) => Ok(MunicipalRate {
+            service: service.into(),
+            found: false,
+            incidence: None,
+            rate: None,
+            valid_from: None,
+            valid_to: None,
+            message,
+        }),
+        _ => bail!(
+            "municipal rate of {service}: HTTP {status}: {}",
+            if message.is_empty() {
+                String::from_utf8_lossy(body).chars().take(300).collect()
+            } else {
+                message
+            }
+        ),
     }
 }
 
@@ -275,6 +404,41 @@ mod tests {
         let body = json!({"erros": [{"Codigo": "E0004", "Descricao": "Id invalido"}], "erro": {"mensagem": "x"}});
         assert_eq!(error_messages(&body), ["E0004 - Id invalido", "x"]);
         assert!(error_messages(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_municipal_rate_url_takes_the_dotted_service_and_an_iso_date() {
+        assert_eq!(
+            municipal_rate_url("https://adn", "3106200", "010101", "001", "2026-12-01").unwrap(),
+            "https://adn/parametrizacao/3106200/01.01.01.001/2026-12-01/aliquota"
+        );
+        for (mun, nac, code, date) in [
+            ("310620", "010101", "001", "2026-12-01"),
+            ("3106200", "01.01.01", "001", "2026-12-01"),
+            ("3106200", "010101", "1", "2026-12-01"),
+            ("3106200", "010101", "001", "01-12-2026"),
+            ("3106200", "010101", "001", "2026-12-01/../x"),
+        ] {
+            assert!(
+                matches!(
+                    municipal_rate_url("https://adn", mun, nac, code, date),
+                    Err(Error::Input(_))
+                ),
+                "{mun} {nac} {code} {date}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_malformed_rate_query_is_an_error_with_the_reason() {
+        let e = parse_municipal_rate(
+            "01.01.01.001",
+            400,
+            br#"{"aliquotas":null,"mensagem":"Chamada mal formada."}"#,
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("Chamada mal formada."), "{e}");
+        assert!(parse_municipal_rate("01.01.01.001", 500, b"oops").is_err());
     }
 
     #[test]

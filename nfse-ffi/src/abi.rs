@@ -258,6 +258,24 @@ mod token {
         unsafe { exchange(request, response, |req| api::fetch_danfe(session(s)?, req)) }
     }
 
+    /// The ISSQN rate a municipality has for a service code (cTribNac and
+    /// cTribMun) on a date, from ADN's municipal parameters.
+    ///
+    /// # Safety
+    /// As [`nfse_sign_dps`].
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn nfse_municipal_rate(
+        s: *mut NfseSession,
+        request: *const c_char,
+        response: *mut *mut c_char,
+    ) -> i32 {
+        unsafe {
+            exchange(request, response, |req| {
+                api::municipal_rate(session(s)?, req)
+            })
+        }
+    }
+
     /// Logs out and releases the session. NULL is ignored.
     ///
     /// # Safety

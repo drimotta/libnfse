@@ -304,4 +304,28 @@ mod token {
         let pdf = req.connection.client(s)?.fetch_danfe(&req.chave_acesso)?;
         Ok(json!({ "pdf_b64": B64.encode(pdf) }))
     }
+
+    #[derive(Deserialize)]
+    pub(crate) struct Rate {
+        #[serde(flatten)]
+        connection: Connection,
+        municipality: String,
+        c_trib_nac: String,
+        c_trib_mun: String,
+        /// YYYY-MM-DD.
+        date: String,
+    }
+
+    pub(crate) fn municipal_rate(s: &Session, req: Rate) -> Result<Value> {
+        let r = req.connection.client(s)?.municipal_rate(
+            &req.municipality,
+            &req.c_trib_nac,
+            &req.c_trib_mun,
+            &req.date,
+        )?;
+        Ok(json!({
+            "service": r.service, "found": r.found, "incidence": r.incidence, "rate": r.rate,
+            "valid_from": r.valid_from, "valid_to": r.valid_to, "message": r.message,
+        }))
+    }
 }
